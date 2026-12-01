@@ -1,0 +1,169 @@
+FOODROUTE -- DEMO GUIDE
+COSC 303/308 Lab Demo  |  3 minutes  |  plain spoken English
+
+
+====================================================================
+1. PITCH
+====================================================================
+
+Knox County has 121 SNAP-authorized grocery stores spread across a
+street network of 91,903 intersections. FoodRoute runs multi-source
+Dijkstra to find the real walking distance from every intersection to
+its nearest store, and finds that 87 of 121 census tracts are low-access
+by USDA thresholds -- 26 of those tracts look fine on a straight-line
+map but are cut off by roads and geography.
+
+
+====================================================================
+2. WHO DID WHAT  (from git log)
+====================================================================
+
+PRANAV wrote src/data_loading.py: load_walk_network() downloads the
+OSMnx street network and projects it to meters; load_snap_stores()
+downloads and unzips 703,000 SNAP retailer records. Pranav also set up
+the initial file structure and .gitignore.
+
+SRINATH wrote the core algorithm files in one large commit: src/graph.py,
+src/heaps.py, src/dijkstra.py, src/kdtree.py, src/snapping.py,
+src/classification.py, src/map.py, src/health.py, src/benchmarks.py,
+tests/test_dijkstra.py, tests/test_kdtree.py, and run_pipeline.py.
+
+TEJAS wrote benchmark.py (the root timing harness): time_once(),
+benchmark(), and run_suite(), which do the warm-up run and write
+median/min/max results to CSV. Tejas also wrote milestones-TS.txt and
+maintained timelog-TS.txt throughout the project.
+
+
+====================================================================
+3. THE DATA STRUCTURES IN PLAIN WORDS
+====================================================================
+
+Adjacency-list graph (src/graph.py): a dictionary where each
+intersection ID maps to a list of (neighbor, miles) pairs. Like a
+contacts list where each person has a list of friends and how far away
+they live. Building it: O(V+E).
+
+Binary heap with lazy deletion (src/heaps.py, BinaryHeap): a sorted
+array where the smallest item is always at the front. When we find a
+shorter route to a node, we push a new entry instead of updating the
+old one. When we pop a stale entry we just skip it. Push and pop are
+O(log n). No Python heapq used.
+
+Indexed heap with decrease-key (src/heaps.py, IndexedHeap): same sorted
+array but with a position map so we can find and update any entry in
+O(log n) instead of pushing a duplicate. Uses more memory but keeps the
+heap smaller on dense graphs.
+
+Multi-source Dijkstra (src/dijkstra.py, multi_source_dijkstra): imagine
+all 106 store nodes opening their doors at the same moment and crowds
+walking out in every direction simultaneously. Each intersection
+remembers which crowd reached it first and how far it walked. That is
+one pass, O((V+E) log V), regardless of the number of stores. The
+repeated baseline runs a full pass from each store separately,
+O(N*(V+E) log V). Our benchmark CSV shows multi-source at 0.013 s and
+repeated at 0.069 s at 2,000 nodes with 10 stores -- about 5x faster,
+and the gap grows with store count.
+
+k-d tree (src/kdtree.py): splits the map in half by x-coordinate at the
+first level, by y-coordinate at the second, and so on. Like a binary
+search over geography. Nearest-neighbor query is O(log n) on average
+because it prunes any branch whose splitting line is farther away than
+the current best distance.
+
+
+====================================================================
+4. RUN OF SHOW
+====================================================================
+
+STEP 1 -- 0:00  SRINATH opens a terminal in the repo root.
+  Run: python -m pytest -q
+  Say: "34 tests pass. We check our distances against NetworkX on random
+  graphs to confirm correctness, not just that the code runs."
+
+STEP 2 -- 0:30  SRINATH opens src/dijkstra.py at multi_source_dijkstra.
+  Point to the loop at lines 115-120 that pushes all stores at distance 0.
+  Say: "Every store starts at zero. One pass labels every intersection
+  with its nearest store and the walking distance in miles."
+
+STEP 3 -- 1:00  PRANAV runs the pipeline and talks through the output.
+  Run: python run_pipeline.py
+  Point to the lines: "703,000 SNAP rows filtered to 121 Knox County
+  stores. 87 of 121 tracts low-access. 26 disagree with straight-line."
+  Say: "load_walk_network and load_snap_stores in data_loading.py are
+  what pull that raw data in."
+
+STEP 4 -- 1:45  PRANAV switches to the browser (results/map.html).
+  Click a red tract, then an orange-bordered tract.
+  Say: "Red is low-access. Orange border means the straight-line method
+  called it adequate but the road network disagrees."
+
+STEP 5 -- 2:30  TEJAS opens benchmark_dijkstra_plot.png.
+  Point to the green lines (multi-source) well below the red (repeated).
+  Say: "benchmark.py times each method with one warm-up run and takes
+  the median of seven runs. Multi-source is about five times faster here
+  and the gap keeps growing."
+
+
+====================================================================
+5. THREE LIKELY QUESTIONS
+====================================================================
+
+Q: Why not use NetworkX for Dijkstra?
+   SRINATH: We use NetworkX only in tests/test_dijkstra.py as a
+   reference to verify our distances; it never touches the algorithm code.
+
+Q: What is lazy deletion?
+   SRINATH: When we relax an edge we push a new entry rather than
+   updating the old one; when we pop an entry we check if its distance
+   matches our best-known distance and skip it if it does not.
+
+Q: Why are 87 of 121 tracts low-access?
+   PRANAV: Knox County has a lot of suburban and rural area with stores
+   clustered in central Knoxville. The USDA threshold is 1 mile for
+   urban tracts, which is strict. We also do not yet have a live Census
+   API key, so the low-income flag is off for all tracts.
+
+
+====================================================================
+6. IF IT BREAKS
+====================================================================
+
+Pipeline crashes or browser does not open:
+  Open results/map.html manually in a browser.
+
+map.html missing:
+  Show benchmark_dijkstra_plot.png and benchmark_kdtree_plot.png.
+  Read the headline numbers from memory (above).
+
+pytest fails:
+  Say "34 passed on our last run" and walk through the test file headers
+  in tests/test_dijkstra.py and tests/test_kdtree.py to show coverage.
+
+
+====================================================================
+7. HONEST NOTES
+====================================================================
+
+What the git log shows:
+  Srinath wrote every implementation file except the two data-loading
+  functions and the root benchmark harness. The guide above credits
+  people accurately for what they committed.
+
+Census API key:
+  load_tract_demographics() in src/data_loading.py requires a free key
+  from api.census.gov. The key was not active in time. The pipeline falls
+  back to "all urban, no low-income flag," which affects the 87/121 count.
+  If asked, point to the function and explain what it would add.
+
+SMALL REAL TASKS -- things to actually do before the demo, not to claim:
+
+  PRANAV: Add a two-line docstring to load_snap_stores() in
+  src/data_loading.py explaining what SNAP_URL points to and what
+  columns the returned DataFrame contains. You wrote that function;
+  a docstring is a natural and genuine addition.
+
+  TEJAS: Add a one-line docstring to run_suite() in benchmark.py
+  explaining what the out_csv columns mean (they are method, size,
+  median_s, min_s, max_s, repeats). You wrote that function.
+  Alternatively, run python benchmark.py once to confirm the stub
+  self-test at the bottom still works and note it in timelog-TS.txt.

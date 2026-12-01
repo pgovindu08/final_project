@@ -198,10 +198,48 @@ def main():
     except Exception as e:
         print(f"Health data skipped: {e}")
 
-    # 10 -- Build Folium map and open in browser
+    # 10 -- Build nearest-store name and coordinate lookups for the search result card
+    # snapped has snapped_node_id, store_name, latitude, longitude columns
+    store_name_by_node   = {}
+    store_latlon_by_node = {}
+    for _, row in snapped.iterrows():
+        nid  = int(row["snapped_node_id"])
+        name = str(row.get("store_name", "")).strip()
+        if name:
+            store_name_by_node[nid] = name
+        try:
+            lat = float(row["latitude"]); lon = float(row["longitude"])
+            store_latlon_by_node[nid] = (lat, lon)
+        except (TypeError, ValueError):
+            pass
+
+    nearest_store_names  = {}
+    nearest_store_coords = {}
+    for _, row in snapped_tracts.iterrows():
+        gid      = str(row["GEOID"])
+        tract_nd = row["snapped_node_id"]
+        store_nd = nearest_store.get(tract_nd)
+        if store_nd is not None:
+            name = store_name_by_node.get(int(store_nd), "")
+            if name:
+                nearest_store_names[gid] = name
+            coords = store_latlon_by_node.get(int(store_nd))
+            if coords:
+                nearest_store_coords[gid] = coords
+
+    # 11 -- Build Folium map and open in browser
     print("\n=== Building map ===")
     out_html = ROOT / "results" / "map.html"
-    build_map(tracts_gdf.to_crs("EPSG:4326"), access_df, health_df, out_html)
+    build_map(
+        tracts_gdf.to_crs("EPSG:4326"), access_df, health_df, out_html,
+        tracts_meta=tracts_meta,
+        nearest_store_names=nearest_store_names,
+        nearest_store_coords=nearest_store_coords,
+        G_ox=G_ox,
+        nearest_dist=nearest_dist,
+        nearest_store=nearest_store,
+        store_name_by_node=store_name_by_node,
+    )
     print(f"Opening map in browser...")
     webbrowser.open(f"file://{out_html.resolve()}")
 

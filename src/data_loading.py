@@ -95,10 +95,17 @@ def load_tract_demographics(api_key=None, refresh=False):
         "?get=B17001_001E,B17001_002E,B01003_001E"
         f"&for=tract:*&in=state:47+county:093&key={key}"
     )
-    req = urllib.request.Request(url, headers={"User-Agent": "FoodRoute student project"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        raw = resp.read().decode("utf-8")
-    data = json.loads(raw)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "FoodRoute student project"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read().decode("utf-8")
+        if not raw.strip().startswith("["):
+            raise ValueError(f"Unexpected response (key may not be active yet): {raw[:120]!r}")
+        data = json.loads(raw)
+    except Exception as e:
+        print(f"Census API unavailable: {e}")
+        print("Falling back to defaults (re-run once your key activates).")
+        return None
 
     cols = data[0]
     df   = pd.DataFrame(data[1:], columns=cols)

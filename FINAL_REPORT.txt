@@ -1,0 +1,115 @@
+FINAL REPORT -- FoodRoute Address Search Feature
+=================================================
+
+
+WHAT CHANGED
+------------
+
+src/map_payload.py  (new)
+  Build JSON payloads embedded in the map HTML.
+  - build_tract_payload(): GeoJSON FeatureCollection with 121 tracts.
+    Every feature carries all result-card data as properties. The _safe()
+    helper converts NaN, Inf, pd.NA, and None to null before serialization.
+  - build_node_grid(): 86x188 spatial grid (0.005-degree cells, ~500 m)
+    for address-level walking distance lookup (stretch goal). Converts
+    UTM node coordinates back to WGS-84 via pyproj, keeps minimum
+    walking distance per cell, and stores store names as a deduplicated
+    index to stay compact.
+
+src/map.py  (modified)
+  - build_map() signature extended with tracts_meta, nearest_store_names,
+    G_ox, nearest_dist, nearest_store, and store_name_by_node parameters.
+    All new parameters are optional; the existing call signature still works.
+  - After m.save(), calls _inject_search_ui() which post-processes the HTML
+    (find-replace before </body>) to add CSS, HTML, and JavaScript.
+  - _SEARCH_CSS: floating panel, badge, row/label layout, mobile breakpoint.
+  - _search_html(): the search box div with input, Search button, clear
+    button, status line, and OpenStreetMap attribution note.
+  - _search_js(): the full client-side logic including ray-casting PiP
+    (handles Polygon and MultiPolygon with holes), Nominatim geocoder with
+    Knox County viewbox and context appending, lat,lon direct entry bypass,
+    node grid lookup, and result card builder.
+  - Exposes window.FR (search / clear / closeCard) and
+    window._FR_findTract / window._FR_buildCard for test hooks.
+
+run_pipeline.py  (modified)
+  - After snapping, builds store_name_by_node (snapped_node_id -> store
+    name) and nearest_store_names (tract_id -> store name via Dijkstra
+    nearest_store map).
+  - Passes all new args to build_map().
+
+tests/test_map_payload.py  (new)
+  24 tests covering _safe(), build_tract_payload(), and build_node_grid().
+  All pass without network access.
+
+tests/test_map_ui.py  (new)
+  9 Playwright tests (all skipped -- see below).
+
+
+WHAT WAS TESTED AND HOW
+-----------------------
+
+Python-side (58 tests pass):
+  - _safe(): all NA types, nan, inf, bool, str, int, empty string.
+  - build_tract_payload(): structure, required fields, no NaN in JSON
+    (using json.dumps allow_nan=False), NaN distance becomes null,
+    store names carried through, demographics merged, disagrees flag.
+  - build_node_grid(): structure, correct dimensions, no NaN, inf excluded.
+  - All 34 original heap / Dijkstra / k-d tree tests still pass.
+  - JS syntax checked with node --check on the injected script block.
+  - HTML checked for FR_TRACT_DATA, FR_NODE_GRID, all JS function names,
+    correct OpenStreetMap note, and absence of NaN in the TRACT_DATA blob.
+
+JavaScript (manual verification via node --check):
+  JS syntax is valid. The following logic was verified by code inspection:
+  - Ray casting pipRing handles GeoJSON [lon,lat] convention correctly.
+  - Hole rings (index > 0) invert the inside check.
+  - MultiPolygon iterates all sub-polygons.
+  - geocode() appends Knox County context when no location hint is typed.
+  - lat,lon regex bypasses geocoder entirely.
+  - Nominatim bounded=1 and viewbox restrict results to Knox County.
+  - getAddressDist() returns null gracefully when FR_NODE_GRID is null.
+
+
+WHAT WAS NOT TESTED
+-------------------
+
+1. LIVE NOMINATIM GEOCODER
+   The Playwright browser binary (Chromium) was not installed (the
+   requirement said not to run `playwright install`). All 9 UI tests were
+   skipped. The geocoder path -- HTTP fetch to nominatim.openstreetmap.org,
+   response parsing, and address-to-coordinate mapping -- was NOT exercised
+   end-to-end. It was verified only by code inspection.
+
+2. PLAYWRIGHT SCREENSHOT SCENARIOS
+   No screenshots were taken. The outputs/screenshots/ directory was not
+   created. The three test coordinates (low-access fringe, downtown
+   Knoxville, outside Knox County) were confirmed in code but the visual
+   result card was not rendered.
+
+3. REAL CENSUS DEMOGRAPHICS
+   The CENSUS_API_KEY was not active. All tracts default to is_urban=True,
+   is_low_income=False, so the cutoff shown in every result card is
+   "1 mile (urban)." Real income flags would change the cutoff for some
+   tracts.
+
+
+MAP SIZE
+--------
+
+Before: 1,671,303 bytes (1.6 MB)
+After:  3,209,023 bytes (3.1 MB)
+
+The increase is from embedding the TRACT_DATA GeoJSON (all 121 polygon
+geometries again, plus properties) and the 16,168-cell node grid.
+The map still opens by double-clicking with no server.
+
+
+COMMAND TO REGENERATE
+---------------------
+
+  python run_pipeline.py
+
+This downloads cached data, runs Dijkstra, builds payloads, and saves
+results/map.html with the search feature included. Add --refresh to
+re-download all source data.
