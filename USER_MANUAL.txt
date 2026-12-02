@@ -1,0 +1,361 @@
+====================================================================
+  FOODROUTE -- USER MANUAL
+  Walking-Distance Food Access Analyzer, Knox County TN
+  COSC 303/308 -- University of Tennessee, Knoxville
+  Pranav Govindu / Srinath Narayanan / Tejas Srinivasan
+====================================================================
+
+
+--------------------------------------------------------------------
+WHAT FOODROUTE DOES
+--------------------------------------------------------------------
+
+FoodRoute answers one question: how far does a Knox County resident
+have to walk to reach a SNAP-authorized grocery store?
+
+It downloads the real OpenStreetMap walking street network for Knox
+County (~92,000 intersections), runs multi-source Dijkstra from every
+SNAP-authorized store simultaneously, and classifies each of the 121
+census tracts as low-access or adequate using USDA food-desert
+thresholds. The result is a single HTML file that opens in any
+browser -- no server, no login, no internet connection required after
+the first run.
+
+Key outputs:
+  - Walking distance from every street intersection to the nearest
+    SNAP store
+  - Census tract classification (low-access / adequate) using USDA
+    cutoffs
+  - Side-by-side comparison with straight-line (crow-flies) distances
+  - Optional correlation with CDC PLACES diabetes rates by tract
+  - In-browser address search with result card and store marker
+
+
+--------------------------------------------------------------------
+SYSTEM REQUIREMENTS
+--------------------------------------------------------------------
+
+  - Python 3.10 or later
+  - Internet connection on first run (data is cached afterward)
+  - Any modern web browser (Chrome, Firefox, Safari, Edge)
+  - Optional: a free Census API key for real income/poverty data
+
+
+--------------------------------------------------------------------
+INSTALLATION
+--------------------------------------------------------------------
+
+Step 1 -- Clone the repository
+
+    git clone https://github.com/pgovindu08/final_project.git
+    cd final_project
+
+Step 2 -- Create a virtual environment
+
+    macOS / Linux:
+        python -m venv .venv
+        source .venv/bin/activate
+
+    Windows:
+        python -m venv .venv
+        .venv\Scripts\activate
+
+    You should see (.venv) at the start of your terminal prompt.
+
+Step 3 -- Install dependencies
+
+    pip install -r requirements.txt
+
+    This installs: osmnx, geopandas, folium, pandas, numpy, scipy,
+    matplotlib, networkx, and pytest.
+
+
+--------------------------------------------------------------------
+RUNNING THE PIPELINE
+--------------------------------------------------------------------
+
+STANDARD RUN (recommended)
+---------------------------
+    python run_pipeline.py
+
+    Uses cached data if it exists; downloads on the first run.
+
+    What happens, in order:
+      1. Load the Knox County walking network from OpenStreetMap
+      2. Load SNAP-authorized retailer locations from the USDA
+      3. Build the adjacency-list graph and k-d tree
+      4. Snap store coordinates to the nearest graph node
+      5. Run multi-source Dijkstra (one pass, all stores at once)
+      6. Load census tract geometries from the US Census TIGER/Line
+      7. Classify all 121 tracts using USDA thresholds
+      8. Build results/map.html and open it in your default browser
+
+    First run takes 2-5 minutes (network downloads).
+    Subsequent runs take 20-40 seconds (data served from cache).
+
+
+FORCE RE-DOWNLOAD
+-----------------
+    python run_pipeline.py --refresh
+
+    Re-downloads the street network, SNAP retailer list, and census
+    tract data from scratch. Use if the data may have changed.
+
+
+SKIP THE MAP
+------------
+    python run_pipeline.py --no-map
+
+    Runs everything through Dijkstra and prints statistics, but does
+    not build the HTML file. Useful for quick data checks.
+
+    Sample output:
+      Reachable nodes : 91,903 / 91,903
+      Max walking dist: 10.24 mi
+      Avg walking dist: 1.51 mi
+      Low-access tracts  (walking): 23 / 121
+
+
+--------------------------------------------------------------------
+OPTIONAL: CENSUS API KEY
+--------------------------------------------------------------------
+
+Without a key, every tract defaults to is_low_income = False, so
+all tracts use the standard USDA cutoffs (1 mile urban, 20 mile
+rural). With a key, the pipeline fetches real poverty-rate data and
+applies stricter cutoffs for low-income tracts (0.5 mile urban,
+10 mile rural).
+
+To set a key:
+
+    macOS / Linux:
+        export CENSUS_API_KEY=your_key_here
+        python run_pipeline.py
+
+    Windows (Command Prompt):
+        set CENSUS_API_KEY=your_key_here
+        python run_pipeline.py
+
+Get a free key at: https://api.census.gov/data/key_signup.html
+(instant, no payment required)
+
+
+--------------------------------------------------------------------
+RUNNING THE TESTS
+--------------------------------------------------------------------
+
+    python -m pytest tests/ -v
+
+    All 58 tests pass without a network connection. The suite covers:
+      - Heap correctness (BinaryHeap and IndexedHeap)
+      - Dijkstra: single-source, repeated, and multi-source variants
+      - K-d tree nearest-neighbor queries
+      - Map payload builder (_safe, build_tract_payload, build_node_grid)
+
+    9 additional Playwright UI tests exist but are skipped unless
+    you install a Chromium browser binary separately.
+
+
+--------------------------------------------------------------------
+USING THE INTERACTIVE MAP
+--------------------------------------------------------------------
+
+Open results/map.html by double-clicking it in Finder or File
+Explorer. No web server is needed.
+
+
+MAP LAYERS
+----------
+  Red / orange shading  -- Low-access census tract
+                           (tract center is farther from a SNAP store
+                            than the USDA threshold)
+
+  Blue / teal shading   -- Adequate-access tract
+
+  Hatched outline       -- Tract where the walking-route method and the
+                           straight-line method disagree on the
+                           classification
+
+  Click any tract to open a popup showing:
+    - Walking distance from the tract center to the nearest store
+    - Straight-line distance
+    - Nearest SNAP store name
+    - Diabetes rate (if CDC PLACES data is available)
+    - Classification and USDA cutoff applied
+
+
+ADDRESS SEARCH
+--------------
+The FoodRoute panel appears in the top-right corner of the map.
+
+  Searching by address:
+    1. Type a Knox County address in the search box, for example:
+           400 W Summit Hill Dr, Knoxville
+    2. Press Enter or click the search icon (magnifying glass).
+    3. A blue pin drops at the address.
+    4. The containing census tract is highlighted in gold.
+    5. A green circle marks the nearest SNAP store on the map.
+    6. A result card appears showing the tract classification,
+       walking distance, nearest store name, and USDA cutoff.
+
+  Searching by coordinates (bypasses geocoder):
+    Type coordinates in "lat, lon" format, for example:
+        36.0014, -83.9185
+    This works offline and skips the Nominatim network call.
+
+  Clearing a search:
+    Click x (the clear button) next to the search box, or click x
+    inside the result card.
+
+  Notes:
+    - Addresses are geocoded using OpenStreetMap's Nominatim service.
+      An internet connection is required for address searches.
+    - Results are restricted to Knox County bounds. Addresses outside
+      Knox County will return an error message.
+    - The result card describes the census tract as a whole, based on
+      its population-weighted center -- not your exact address.
+
+
+--------------------------------------------------------------------
+RUNNING THE BENCHMARKS
+--------------------------------------------------------------------
+
+    python benchmark.py
+
+    Compares three Dijkstra variants (single-source, repeated, and
+    multi-source) and k-d tree query time on synthetic graphs of
+    increasing size. Outputs:
+
+      benchmark_results_dijkstra.csv  -- raw timing data
+      benchmark_results_kdtree.csv
+      benchmark_dijkstra_plot.png     -- complexity curves
+      benchmark_kdtree_plot.png
+
+
+--------------------------------------------------------------------
+PROJECT FILE STRUCTURE
+--------------------------------------------------------------------
+
+final_project/
+|-- run_pipeline.py         End-to-end pipeline entry point
+|-- benchmark.py            Standalone benchmark harness
+|-- requirements.txt        Python dependencies
+|-- README.md               Project readme (Markdown)
+|-- USER_MANUAL.txt         This file
+|-- DEMO_GUIDE.txt          3-minute demo script
+|-- FINAL_REPORT.txt        Feature implementation report
+|
+|-- src/
+|   |-- data_loading.py     OSMnx network + USDA SNAP store download
+|   |-- graph.py            Adjacency-list graph; weights in miles
+|   |-- heaps.py            BinaryHeap (lazy) and IndexedHeap
+|   |-- dijkstra.py         Single-source, repeated, multi-source
+|   |-- kdtree.py           2-D k-d tree; O(log n) nearest-neighbor
+|   |-- snapping.py         Snap lat/lon to nearest graph node
+|   |-- classification.py   USDA low-access thresholds per tract
+|   |-- map.py              Folium map builder + search UI
+|   |-- map_payload.py      JSON payloads embedded in map HTML
+|   |-- health.py           CDC PLACES data + Spearman correlation
+|   `-- benchmarks.py       Timing experiments
+|
+|-- tests/
+|   |-- test_dijkstra.py
+|   |-- test_kdtree.py
+|   |-- test_map_payload.py
+|   `-- test_map_ui.py      Playwright tests (skipped w/o Chromium)
+|
+|-- data/
+|   |-- raw/                Downloaded source files (git-ignored)
+|   `-- processed/          Cached GeoPackage files (git-ignored)
+|
+`-- results/
+    `-- map.html            Generated interactive map (git-ignored)
+
+
+--------------------------------------------------------------------
+USDA LOW-ACCESS THRESHOLDS
+--------------------------------------------------------------------
+
+  Tract type              Threshold to be classified low-access
+  ----------              -------------------------------------
+  Urban                   More than 1 mile to nearest SNAP store
+  Low-income urban        More than 0.5 miles
+  Rural                   More than 20 miles
+  Low-income rural        More than 10 miles
+
+A tract is low-income if its Census poverty rate is >= 20%.
+Urban/rural is determined by population density: >= 500 people per
+square mile is considered urban.
+
+Both walking-route and straight-line distances are computed and
+compared. Where they disagree, the tract is marked with a hatched
+outline on the map.
+
+
+--------------------------------------------------------------------
+ALGORITHM SUMMARY
+--------------------------------------------------------------------
+
+MULTI-SOURCE DIJKSTRA
+  All SNAP store nodes are inserted into the priority queue at
+  distance 0. A single Dijkstra pass relaxes outward, labeling
+  every reachable intersection with its nearest store and walking
+  distance. One pass handles all stores at once.
+  Complexity: O((V + E) log V)
+
+K-D TREE
+  A 2-D binary space-partitioning tree built from scratch. Used to
+  snap store coordinates and tract centroids to the nearest graph
+  node in O(log n) time instead of O(n) linear scan.
+
+RAY-CASTING POINT-IN-POLYGON (browser)
+  The map HTML embeds all 121 tract polygons as a GeoJSON blob.
+  When an address is searched, JavaScript uses a ray-casting
+  algorithm to determine which tract contains the address.
+  Handles Polygon and MultiPolygon geometries with holes.
+
+
+--------------------------------------------------------------------
+TROUBLESHOOTING
+--------------------------------------------------------------------
+
+"No module named osmnx"
+  The virtual environment is not activated. Run:
+      source .venv/bin/activate   (macOS/Linux)
+      .venv\Scripts\activate      (Windows)
+
+Pipeline hangs on "Downloading walk network"
+  OSMnx queries the OpenStreetMap Overpass API, which can be slow
+  or temporarily rate-limited. Wait a few minutes and try again.
+
+Map search says "Geocoder unavailable"
+  The Nominatim geocoder requires an internet connection. As a
+  fallback, enter coordinates directly: lat, lon
+  Example: 35.964, -83.920
+
+All tracts show "1 mile (urban)" cutoff
+  No Census API key is set. See the CENSUS API KEY section above.
+
+Zero SNAP stores found
+  Run with --refresh to re-download the latest USDA retailer file:
+      python run_pipeline.py --refresh
+
+Map file not found after pipeline runs
+  Check that a results/ directory was created in the project root.
+  If the pipeline printed "Pipeline complete (map skipped)", you
+  ran it with --no-map. Run without that flag to generate the map.
+
+
+--------------------------------------------------------------------
+CONTACT / REPOSITORY
+--------------------------------------------------------------------
+
+Source code:  https://github.com/pgovindu08/final_project
+Course:       COSC 303 / COSC 308, University of Tennessee Knoxville
+
+Authors:
+  Pranav Govindu  -- data pipeline, map, classification
+  Srinath Narayanan -- graph, heaps, Dijkstra
+  Tejas Srinivasan  -- health data, benchmarks
+
+====================================================================

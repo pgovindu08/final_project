@@ -1,84 +1,232 @@
-# FoodRoute -- Walking-Distance Food Access Analyzer (Knox County, TN)
+# FoodRoute — Walking-Distance Food Access Analyzer
 
-**Team:** Pranav Govindu (PG) · Srinath Narayanan (SN) · Tejas Srinivasan (TS)
+**Knox County, TN**
+Pranav Govindu · Srinath Narayanan · Tejas Srinivasan
+COSC 303/308 — University of Tennessee, Knoxville
 
-## Overview
+---
 
-FoodRoute measures how far Knox County residents must walk to reach a SNAP-authorized
-supermarket.  It compares a straight-line baseline (k-d tree) against true walking
-distances (multi-source Dijkstra on the OSMnx road network), classifies each census
-tract using USDA food-access thresholds, and correlates results with CDC PLACES
-diabetes rates.
+## What It Does
 
-## Quick Start
+FoodRoute answers one question: **how far does a Knox County resident have to walk to reach a SNAP-authorized grocery store?**
+
+It downloads the real OpenStreetMap walking network, runs multi-source Dijkstra from every SNAP store simultaneously, and classifies each of the 121 census tracts in Knox County as low-access or adequate using USDA food-desert thresholds. The result is an interactive map you open in a browser — no server required.
+
+Key outputs:
+- Walking distance from every street intersection to the nearest SNAP store
+- Census tract classification (low-access / adequate) using USDA cutoffs
+- Side-by-side comparison with straight-line (crow-flies) distances
+- Optional correlation with CDC PLACES diabetes rates by tract
+- In-browser address search: type any Knox County address and get an instant result card
+
+---
+
+## Requirements
+
+- Python 3.10 or later
+- Internet connection on first run (data is cached afterward)
+- Optional: a free Census API key for real income/poverty demographics
+
+---
+
+## Installation
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+# 1. Clone the repository
+git clone https://github.com/pgovindu08/final_project.git
+cd final_project
+
+# 2. Create and activate a virtual environment
+python -m venv .venv
+source .venv/bin/activate        # macOS / Linux
+.venv\Scripts\activate           # Windows
+
+# 3. Install dependencies
 pip install -r requirements.txt
-python -m pytest tests/          # unit tests (no network required)
-python run_pipeline.py           # full pipeline (downloads data on first run)
 ```
 
-## Module Guide
+---
 
-| File | Author | Description |
-|------|--------|-------------|
-| `src/data_loading.py` | PG | Download Knox County walk network (OSMnx) and SNAP retailers |
-| `src/graph.py` | SN | Adjacency-list graph; converts OSMnx MultiDiGraph, weights in miles |
-| `src/heaps.py` | SN | `BinaryHeap` (lazy deletion) and `IndexedHeap` (true decrease-key) |
-| `src/dijkstra.py` | SN | Single-source, repeated, and multi-source Dijkstra |
-| `src/kdtree.py` | PG | 2-D k-d tree built from scratch; O(log n) nearest-neighbor |
-| `src/snapping.py` | PG | Snap lat/lon points to nearest graph node using k-d tree |
-| `src/classification.py` | PG | USDA low-access thresholds per tract |
-| `src/map.py` | PG | Folium interactive map (access + disagreement + diabetes overlay) |
-| `src/health.py` | TS | CDC PLACES diabetes data; Spearman correlation with access distances |
-| `src/benchmarks.py` | TS | Timing experiments for all Dijkstra variants and k-d tree |
-| `benchmark.py` | TS | Reusable benchmark harness (warm-up, median/min/max -> CSV) |
-| `run_pipeline.py` | shared | End-to-end pipeline runner |
+## Running the Pipeline
 
-## Algorithm Complexity
+### Standard run (uses cached data if available)
 
-### Repeated Single-Source Dijkstra (baseline)
-
-Run one Dijkstra from each of the **N** store nodes.  With a binary heap:
-
-```
-O(N * (V + E) log V)
+```bash
+python run_pipeline.py
 ```
 
-Each pass visits every edge once and does O(log V) heap operations.  Total cost
-scales linearly with the number of stores -- tractable for Knox County (~10 stores)
-but slower than the multi-source approach.
+This will:
+1. Load the Knox County walking network from OpenStreetMap (~92,000 nodes)
+2. Load SNAP-authorized retailer locations from the USDA
+3. Build the adjacency-list graph and k-d tree
+4. Snap all store locations to the nearest graph node
+5. Run multi-source Dijkstra to compute walking distances
+6. Load census tract geometries and demographic data
+7. Classify all 121 tracts using USDA thresholds
+8. Build and open `results/map.html` in your browser
 
-### Multi-Source Dijkstra (central algorithm)
+### Force re-download all source data
 
-Insert **all** store nodes at distance 0, then run a single Dijkstra pass:
+```bash
+python run_pipeline.py --refresh
+```
+
+Use this if the SNAP retailer list or street network may have changed.
+
+### Skip the map (data check only)
+
+```bash
+python run_pipeline.py --no-map
+```
+
+Runs everything through Dijkstra and prints statistics without building the HTML file. Useful for quick validation.
+
+---
+
+## Optional: Census API Key
+
+Without a key, all tracts default to `is_low_income = False`. With a key, the pipeline fetches real poverty-rate data from the Census Bureau and applies the correct USDA income thresholds (0.5 mi for low-income urban tracts instead of 1 mi).
+
+```bash
+export CENSUS_API_KEY=your_key_here   # macOS / Linux
+set CENSUS_API_KEY=your_key_here      # Windows
+python run_pipeline.py
+```
+
+Get a free key at https://api.census.gov/data/key_signup.html
+
+---
+
+## Running the Tests
+
+```bash
+python -m pytest tests/ -v
+```
+
+All 58 tests pass without a network connection. The test suite covers:
+- Heap correctness (BinaryHeap and IndexedHeap)
+- Dijkstra single-source, repeated, and multi-source variants
+- K-d tree nearest-neighbor queries
+- Map payload builder (`_safe`, `build_tract_payload`, `build_node_grid`)
+
+---
+
+## Using the Map
+
+Open `results/map.html` in any modern browser by double-clicking it. No web server is needed.
+
+### Map layers
+
+| Color | Meaning |
+|-------|---------|
+| Red / orange | Low-access tract — tract center is farther from a SNAP store than the USDA threshold |
+| Blue / teal | Adequate-access tract |
+| Hatched outline | Tract where the walking and straight-line methods disagree |
+
+Click any tract to see its walking distance, straight-line distance, nearest store, and (if available) diabetes rate.
+
+### Address search
+
+The **FoodRoute** panel in the top-right corner lets you search any Knox County address.
+
+1. Type a street address (e.g. `400 W Summit Hill Dr, Knoxville`) and press Enter or click the search icon.
+2. A pin drops at the address, the containing tract is highlighted in gold, and a result card appears showing the tract's classification and nearest store.
+3. A green circle marks the nearest SNAP store on the map.
+4. Click **×** in the result card or the clear button to reset.
+
+You can also enter coordinates directly — type `lat, lon` (e.g. `36.0014, -83.9185`) to bypass the geocoder entirely.
+
+The search uses OpenStreetMap's Nominatim geocoder. Results are restricted to Knox County bounds.
+
+---
+
+## Running the Benchmarks
+
+```bash
+python benchmark.py
+```
+
+Compares lazy-deletion Dijkstra vs. indexed-heap Dijkstra and k-d tree query time across synthetic graphs of increasing size. Results are written to CSV files and plots are saved as PNG images.
+
+---
+
+## Project Structure
 
 ```
-O((V + E) log V)
+final_project/
+├── run_pipeline.py          # End-to-end pipeline entry point
+├── benchmark.py             # Standalone benchmark harness
+├── requirements.txt
+├── README.md
+├── USER_MANUAL.txt
+├── DEMO_GUIDE.txt
+├── FINAL_REPORT.txt
+├── src/
+│   ├── data_loading.py      # OSMnx walk network + USDA SNAP store download
+│   ├── graph.py             # Adjacency-list graph; weights in miles
+│   ├── heaps.py             # BinaryHeap (lazy) and IndexedHeap (decrease-key)
+│   ├── dijkstra.py          # Single-source, repeated, and multi-source Dijkstra
+│   ├── kdtree.py            # 2-D k-d tree; O(log n) nearest-neighbor
+│   ├── snapping.py          # Snap lat/lon points to nearest graph node
+│   ├── classification.py    # USDA low-access thresholds per tract
+│   ├── map.py               # Folium map builder + address search UI injection
+│   ├── map_payload.py       # JSON payloads embedded in the map HTML
+│   ├── health.py            # CDC PLACES diabetes data + Spearman correlation
+│   └── benchmarks.py        # Timing experiments for Dijkstra and k-d tree
+├── tests/
+│   ├── test_dijkstra.py
+│   ├── test_kdtree.py
+│   ├── test_map_payload.py
+│   └── test_map_ui.py       # Playwright UI tests (skipped without Chromium)
+├── data/
+│   ├── raw/                 # Downloaded source files (git-ignored)
+│   └── processed/           # Cached GeoPackage files (git-ignored)
+└── results/
+    └── map.html             # Generated interactive map (git-ignored)
 ```
 
-The number of stores does not appear in the complexity -- the wavefront visits every
-edge at most once regardless of how many stores there are.  Every reachable
-intersection is labeled with the nearest store ID and walking distance in one pass.
+---
 
-**Label propagation:** each node inherits the store label of whatever path relaxed it
-to its current shortest distance.  Ties (two stores equidistant to a node) are broken
-by heap pop order, giving a deterministic but arbitrary assignment.
+## USDA Classification Thresholds
 
-### Lazy Deletion vs. True Decrease-Key
+| Tract type | Low-access threshold |
+|------------|---------------------|
+| Urban | more than 1 mile to nearest store |
+| Low-income urban | more than 0.5 miles |
+| Rural | more than 20 miles |
+| Low-income rural | more than 10 miles |
 
-| Heap | push | pop | decrease-key | space |
-|------|------|-----|--------------|-------|
-| `BinaryHeap` (lazy) | O(log n) | O(log n) amortised | N/A -- push duplicate | O(E) worst case |
-| `IndexedHeap` | O(log n) | O(log n) | O(log n) | O(V) |
+A tract is marked low-income if its Census poverty rate is 20% or higher. Urban/rural is determined by population density (500 people per square mile threshold).
 
-With lazy deletion, stale entries accumulate (up to one per relaxation), so the heap
-can grow to O(E) entries.  Checking staleness is cheap: compare the popped distance
-against `dist[u]`.
+---
 
-The indexed heap pays extra memory for a position map (`item -> heap index`) but
-keeps the heap at O(V) entries by updating in place.  On dense graphs with many
-relaxations, the indexed heap can be faster in practice; on sparse graphs, the
-difference is small.  Tejas's benchmark harness (`src/benchmarks.py`) measures
-both and writes results to CSV for the complexity plots.
+## Algorithm Overview
+
+**Multi-source Dijkstra** — the central algorithm
+All SNAP store nodes are seeded into the priority queue at distance 0. A single Dijkstra pass then relaxes outward, labeling every reachable intersection with its nearest store and walking distance. Complexity: O((V + E) log V) — independent of the number of stores.
+
+**K-d tree** — used for two snapping operations
+1. Snapping store lat/lon coordinates to the nearest graph node before Dijkstra
+2. Snapping census tract centroids to the nearest graph node to read off their walking distance
+
+**Ray-casting point-in-polygon** — used in the browser address search
+The JavaScript client receives all 121 tract polygons as an embedded GeoJSON blob and uses a ray-casting algorithm to find which tract contains a searched address. Handles Polygon and MultiPolygon geometries with holes.
+
+---
+
+## Troubleshooting
+
+**"No module named osmnx"**
+Make sure you activated the virtual environment before running: `source .venv/bin/activate`
+
+**Pipeline hangs on "Downloading walk network"**
+OSMnx queries the OpenStreetMap Overpass API, which can be slow or rate-limited. Wait a few minutes and retry, or run `python run_pipeline.py --refresh` after the network comes back.
+
+**Map search says "Geocoder unavailable"**
+The Nominatim geocoder requires an internet connection. As a fallback, enter coordinates directly in `lat, lon` format (e.g. `35.964, -83.920`).
+
+**All tracts show "1 mile (urban)" cutoff**
+No Census API key is set. Set `CENSUS_API_KEY` in your environment to load real income data.
+
+**Zero SNAP stores found**
+The USDA SNAP retailer file format changes occasionally. Run `python run_pipeline.py --refresh` to re-download the latest file.
